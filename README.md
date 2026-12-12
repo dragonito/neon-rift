@@ -29,3 +29,7 @@ Für den optionalen Videoexport benötigt `node src/export.cjs` zusätzlich Goog
 GPT 6.3 Astra hat die Demo in weniger als 10 Minuten aus einem einzigen Prompt erstellt, ohne Nachbesserung. Den Prompt und die Geschichte dazu gibt es im Blogbeitrag: <https://dragonito.net/blog/neon-rift-demoszene-ki>
 
 Das exportierte Video liegt wegen seiner Größe nicht im Repository.
+
+## Lizenz
+
+[MIT](LICENSE)
