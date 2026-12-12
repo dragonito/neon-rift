@@ -1,0 +1,809 @@
+<!doctype html>
+<html lang="de">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"
+  />
+  <title>NEON RIFT • Realtime demo</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #03010b;
+      color: white;
+      display: grid;
+      place-items: center;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: monospace;
+    }
+    main {
+      width: min(100vw, 177.77778dvh);
+      aspect-ratio: 16/9;
+      position: relative;
+      container-type: inline-size;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    button {
+      color: inherit;
+      cursor: pointer;
+      background: none;
+      border: 0;
+      font: inherit;
+    }
+    #start {
+      position: absolute;
+      top: 76%;
+      left: 50%;
+      transform: translateX(-50%) skew(-10deg);
+      background: #10062fee;
+      box-shadow:
+        0 0 1.6cqw #04e3ff66,
+        inset 0 0 1cqw #0be1ff44,
+        0.35cqw 0.35cqw #f21993;
+      border: 0.16cqw solid #72ffff;
+      padding: 1.04cqw 2.45cqw;
+      letter-spacing: 0.26cqw;
+      font: bold 1.35cqw monospace;
+      white-space: nowrap;
+      text-shadow: 0 0 0.6cqw #0ff;
+    }
+    #start:hover,
+    #start:focus-visible {
+      background: #a6ffff;
+      color: #10053c;
+    }
+    #start b {
+      color: #ff52be;
+      margin-right: 1cqw;
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 1cqw;
+      position: absolute;
+      inset: auto 0 0;
+      padding: 2cqw;
+      background: linear-gradient(transparent, #030116eb);
+      transition: opacity 0.3s;
+      font: bold 1.2cqw monospace;
+    }
+    nav button {
+      font-size: 1.6cqw;
+      min-width: 3cqw;
+    }
+    input {
+      flex: 1;
+      accent-color: #ff37ab;
+      height: 1cqw;
+      cursor: pointer;
+    }
+    [hidden] {
+      display: none;
+    }
+    main.idle nav {
+      opacity: 0;
+    }
+    main.idle {
+      cursor: none;
+    }
+    #tip {
+      position: absolute;
+      top: 87%;
+      width: 100%;
+      text-align: center;
+      letter-spacing: 0.17cqw;
+      font: bold 0.94cqw monospace;
+      color: #cfc5fc;
+      text-shadow: 0 1px 5px #050019;
+    }
+  </style>
+  <main>
+    <canvas width="1280" height="720"></canvas>
+    <button id="start"><b>▶</b>DEMO STARTEN</button>
+    <div id="tip">LEERTASTE · PAUSE &nbsp; / &nbsp; F · VOLLBILD &nbsp; / &nbsp; M · TON</div>
+    <nav hidden>
+      <button id="pause" aria-label="Wiedergabe">Ⅱ</button><span id="time">0:00</span
+      ><input aria-label="Position" type="range" min="0" max="96" step=".01" value="0" /><span>1:36</span
+      ><button id="mute" aria-label="Ton">♫</button><button id="full" aria-label="Vollbild">⛶</button>
+    </nav>
+  </main>
+  <audio preload="auto" src="../Neon Rift.mp3"></audio>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      screenCanvas = $('canvas'),
+      g = screenCanvas.getContext('2d', { alpha: false }),
+      W = 1280,
+      H = 720,
+      pi = Math.PI,
+      tau = 2 * pi
+    const { cos, sin, pow, abs, exp, min, max, floor, sqrt } = Math
+    let seed = 893,
+      random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+    const seq = (n, f) => Array.from({ length: n }, (_, i) => f(i)),
+      clamp = (x) => max(0, min(1, x))
+    function paint(c, x = 0, y = 0, w = W, h = H) {
+      g.fillStyle = c
+      g.fillRect(x, y, w, h)
+    }
+    function path(points, c, w = 1, fill = false) {
+      g.beginPath()
+      for (let [x, y] of points) g.lineTo(x, y)
+      if (fill) {
+        g.fillStyle = c
+        g.fill()
+      } else {
+        g.strokeStyle = c
+        g.lineWidth = w
+        g.stroke()
+      }
+    }
+    function gradient(a, ...cs) {
+      cs.forEach((v, i) => a.addColorStop(i / (cs.length - 1), v))
+      return a
+    }
+    function sky(...cs) {
+      paint(gradient(g.createLinearGradient(0, 0, 0, 720), ...cs))
+    }
+    function glow(x, y, r, c) {
+      paint(
+        gradient(
+          g.createRadialGradient(x, y, 0, x, y, r),
+          c,
+          c === 'white' ? '#ffffff00' : c.slice(0, 7) + '00',
+        ),
+        x - r,
+        y - r,
+        2 * r,
+        2 * r,
+      )
+    }
+    function type(txt, x, y, size, color, space = 0) {
+      g.fillStyle = color
+      g.textAlign = 'center'
+      g.font = 'bold ' + size + 'px monospace'
+      let d = size * 0.602 + space
+      for (let i = 0; i < txt.length; i++) g.fillText(txt[i], x + (i - (txt.length - 1) / 2) * d, y)
+    }
+    const stars = seq(800, () => [random() * 1280, random() * 720, random(), random() * tau])
+    function glitter(x, y, s) {
+      g.save()
+      g.translate(x, y)
+      g.scale(s, s)
+      glow(0, 0, 32, '#6cffffa0')
+      path(
+        [
+          [-32, 0],
+          [-2, -2],
+          [0, -25],
+          [2, -2],
+          [32, 0],
+          [2, 2],
+          [0, 25],
+          [-2, 2],
+        ],
+        'white',
+        1,
+        true,
+      )
+      g.restore()
+    }
+    function space(t) {
+      stars.forEach(([x, y, d, a], i) => {
+        g.globalAlpha = 0.6 + 0.39 * cos(a + t * 3)
+        paint(i % 3 ? '#fff' : '#7cebff', x, y, d * 2 + 0.45, d * 2 + 0.45)
+        if (i % 57 === 0) glitter(x, y, 0.23 + 0.14 * sin(a + t * 3))
+      })
+      g.globalAlpha = 1
+    }
+    const logo = new Path2D(
+      'M0 160V0H52L119 92V0H163V160H114L44 65V160Z M177 0H330V34H222V63H315V94H222V126H330V160H177Z M370 0H490L516 26V134L490 160H370L344 134V26Z M398 35L389 44V116L398 125H462L471 116V44L462 35Z M530 160V0H582L649 92V0H693V160H644L574 65V160Z',
+    )
+    const brush = new Path2D(
+      'M-163 46L-108 -53L-129 -48L-150 -56 Q-79 -94 -26 -70 Q16 -43 -93 -6 L-9 49L-28 47L-13 61L-110 8L-143 50L-143 41Z M-95 -22Q-2 -57 -67 -54L-77 -53Z M-52 33L6 -54L26 -57L19 -46L28 -49L-34 40L-30 30Z M-6 28L44 -48L30 -48L45 -65L138 -74L123 -63L139 -63L61 -48L43 -20L98 -26L82 -12L36 -4L10 34L14 24Z M71 40L130 -44L96 -40L108 -54L236 -69L205 -57L223 -58L153 -45L91 41L94 31Z M-209 80Q-45 44 175 55L145 59L175 62Q-28 61 -209 80Z',
+    )
+    function title(t, y = 230, scale = 1) {
+      g.save()
+      g.translate(640, y)
+      g.scale(scale, scale)
+      g.transform(1, 0, -0.21, 1, -330, 0)
+      g.lineJoin = 'round'
+      function ink(p, c, w) {
+        g.lineWidth = w
+        g.strokeStyle = c
+        g.stroke(p)
+      }
+      g.shadowColor = '#258cff'
+      g.shadowBlur = 27
+      ink(logo, '#17155a', 12)
+      g.shadowBlur = 0
+      for (let i = 12; i > 0; i -= 2) {
+        g.translate(0, 2)
+        ink(logo, '#371077', 6)
+      }
+      g.translate(0, -12)
+      ink(logo, '#62edff', 9)
+      ink(logo, '#100d45', 6)
+      ink(logo, 'white', 2)
+      let a = g.createLinearGradient(0, 0, 0, 160)
+      ;[
+        '#ffffff',
+        '#8deeff',
+        '#3a8dfb',
+        '#29309a',
+        '#c0ffff',
+        '#ffffff',
+        '#170535',
+        '#9a218a',
+        '#ff74c5',
+        '#ffe6f6',
+      ].forEach((c, i) => a.addColorStop([0, 0.09, 0.26, 0.38, 0.48, 0.495, 0.505, 0.72, 0.92, 1][i], c))
+      g.fillStyle = a
+      g.fill(logo, 'evenodd')
+      glitter(44, 0, 1.5 + sin(t * 3))
+      glitter(490, 3, 1 + 0.7 * cos(t * 4))
+      glitter(649, 158, 1 + 0.5 * sin(t * 4))
+      g.translate(438, 184)
+      g.transform(1, 0, 0.21, 1, 0, 0)
+      g.rotate(-0.16)
+      g.scale(1.25, 1.2)
+      g.shadowColor = '#ff007e'
+      g.shadowBlur = 20
+      ink(brush, '#ff1387', 7)
+      g.shadowBlur = 0
+      ink(brush, '#640452', 4)
+      ink(brush, '#ff81d1', 2)
+      g.fillStyle = gradient(g.createLinearGradient(0, -65, 0, 68), '#ffb8ed', '#ff259e', '#ff0078')
+      g.fill(brush, 'evenodd')
+      g.restore()
+    }
+    function palm(x, y, s, dir) {
+      g.save()
+      g.translate(x, y)
+      g.scale(dir * s, s)
+      let c = '#07041c'
+      path(
+        [
+          [0, 0],
+          [25, -110],
+          [64, -219],
+          [78, -218],
+          [47, -110],
+          [36, 0],
+        ],
+        c,
+        1,
+        true,
+      )
+      g.translate(70, -215)
+      for (let i = 0; i < 11; i++) {
+        g.save()
+        g.rotate(i * 0.55 - 3.85)
+        g.scale(0.72 + 0.28 * cos(i * 4), i < 5 ? -1 : 1)
+        let leaf = [[0, 0]]
+        for (let j = 0; j <= 32; j++) {
+          let u = j / 32,
+            v = sin(pi * u),
+            h = -v * 36 + u * 52
+          leaf.push([u * 172, h - v * 8])
+          path(
+            [
+              [u * 172, h - 5],
+              [u * 172 + v * 22, h + v * (25 + 10 * cos(j * 57)) + 5],
+              [u * 172 + 7, h],
+            ],
+            c,
+            1,
+            true,
+          )
+        }
+        path(leaf, c, 7)
+        g.restore()
+      }
+      g.restore()
+    }
+    function coast(t, beat) {
+      sky('#06041d', '#250c53', '#ae216f', '#ff6f77', '#18032d', '#070418')
+      space(t)
+      glow(640, 307, 427, '#ff6000ae')
+      g.save()
+      g.beginPath()
+      g.arc(640, 280, 198 + beat * 3, 0, tau)
+      g.clip()
+      let a = gradient(g.createLinearGradient(0, 80, 0, 462), '#fff9b7', '#ffbb48', '#ff555d', '#ff138e')
+      paint(a, 410, 70, 460, 134)
+      for (let i = 0; i < 14; i++) paint(a, 411, 206 + i * 19, 460, 17 - i * 0.94)
+      g.restore()
+      const h = 438
+      paint(gradient(g.createLinearGradient(0, h, 0, 720), '#4d0b62', '#110935', '#080725'), 0, h, W, 300)
+      for (let i = -22; i <= 22; i++)
+        path(
+          [
+            [640 + i * 24, h],
+            [640 + i * 179, 720],
+          ],
+          '#7650fa',
+          1.45,
+        )
+      for (let i = 0; i < 20; i++) {
+        let y = h + 285 * ((i + ((t * 2) % 1)) / 20) ** 4
+        paint('#9666fa', 0, y, W, 1.6)
+      }
+      glow(640, h, 226, '#ff2a9d77')
+      for (let side of [-1, 1]) {
+        g.save()
+        g.translate(640, 0)
+        g.scale(side, 1)
+        for (let r = 0; r < 3; r++) {
+          let row = seq(39, (i) => {
+            let x = i * 18,
+              peak =
+                0.48 + 0.21 * cos(i * 0.46 + r * 3) + 0.12 * sin(2 * i + 6 * r) + 0.14 * sin(i * 0.88 + r * 5)
+            return [x, 440 + r * x * 0.062 - x * peak * (0.62 - 0.14 * r)]
+          })
+          path([...row, [690, 445 + r * 44], [0, 440]], ['#522062', '#27104b', '#0d082a'][r], 1, true)
+          row.forEach(([x, y], j) => {
+            if (j % 2 === 0)
+              path(
+                [
+                  [x, y],
+                  [x - (70 * x) / 640, 440 + r * x * 0.063],
+                  [x + 18, row[j + 1]?.[1] || y],
+                ],
+                '#be38bb55',
+              )
+          })
+          path(row, r === 0 ? '#ff8fca' : '#eb40bc', 1.6)
+        }
+        g.restore()
+      }
+      palm(106, 473, 0.71, 1)
+      palm(23, 528, 1.28, 1)
+      palm(1247, 507, 1.12, -1)
+      palm(1165, 469, 0.58, -1)
+    }
+    function scroll(t, text, y = 608) {
+      let x = 1330 - t * 257
+      g.save()
+      g.font = 'italic 900 60px Arial'
+      g.textAlign = 'center'
+      let a = gradient(
+        g.createLinearGradient(0, -46, 0, 9),
+        'white',
+        '#5efaff',
+        '#357be8',
+        '#ff65ef',
+        'white',
+      )
+      for (let i = 0; i < text.length; i++, x += 43)
+        if (x > -40 && x < 1320) {
+          g.save()
+          g.translate(x, y + 30 * sin(i * 0.36 + t * 5))
+          g.strokeStyle = '#25063d'
+          g.lineWidth = 7
+          g.strokeText(text[i], 0, 0)
+          g.fillStyle = a
+          g.fillText(text[i], 0, 0)
+          g.restore()
+        }
+      g.restore()
+    }
+    function rotate(x, y, z, a, b, c) {
+      let u = y * cos(a) - z * sin(a),
+        v = z * cos(a) + y * sin(a),
+        w = x * cos(b) - v * sin(b)
+      return [w * cos(c) - u * sin(c), u * cos(c) + w * sin(c), v * cos(b) + x * sin(b)]
+    }
+    function tunnel(t, k) {
+      sky('#090325', '#030219', '#10022a')
+      g.save()
+      g.globalCompositeOperation = 'lighter'
+      let prev
+      for (let j = 46; j >= 0; j--) {
+        let z = j + 1 - ((t * 6.66667) % 1),
+          r = (1320 + 340 * sin(t * 1.31)) / z,
+          fade = min(1, (47 - z) / 21)
+        let x = 640 + 230 * sin(t * 0.95 - z * 0.118) * min(1, z * 0.115),
+          y = 360 + 133 * sin(t * 1.6 - z * 0.13) * min(1, z * 0.15)
+        let a = 0.53 * cos(z * 0.14 - t * 1.2) + t * 0.29,
+          phase = j + floor(t * 6.66667)
+        let row = seq(25, (i) => [x + cos((i * tau) / 24 + a) * r, y + sin((i * tau) / 24 + a) * r])
+        g.globalAlpha = fade
+        if (prev)
+          for (let i = 0; i < 24; i++) {
+            let c = i % 4 < 2 ? '#00cbff' : '#fa128e'
+            path([row[i], row[i + 1], prev[i + 1], prev[i]], c + ((i + phase) % 2 ? '30' : '0c'), 1, true)
+            path([row[i], prev[i]], c + '92', 1 + r / 340)
+          }
+        path(row, phase % 4 ? '#693acf' : '#7efcff', phase % 4 ? 1.5 : 3 + k * 3)
+        prev = row
+      }
+      g.restore()
+      warp(t, 180)
+      crystal(
+        t,
+        640 + 105 * sin(t * 0.96),
+        360 + 65 * sin(t * 1.44),
+        (136 + 18 * k + 25 * sin(t * 1.6)) *
+          (1 + 0.66 * exp(-5 * (t - 9.6) ** 2) + 3 * clamp((t - 18.4) / 0.8) ** 3),
+      )
+    }
+    const golden = 1.618034,
+      verts = []
+    for (let i of [-1, 1]) for (let j of [-golden, golden]) verts.push([0, i, j], [i, j, 0], [j, 0, i])
+    let faces = []
+    for (let i = 0; i < 12; i++)
+      for (let j = 0; j < i; j++)
+        for (let l = 0; l < j; l++) {
+          let edge = (a, b) => Math.hypot(...verts[a].map((x, n) => x - verts[b][n])) < 2.1
+          if (edge(i, j) && edge(j, l) && edge(i, l)) faces.push([i, j, l])
+        }
+    function crystal(t, x, y, r) {
+      let v = verts.map((p) => rotate(...p, t * 0.8, t * 1.55, t * 0.43).map((a) => a / 1.902))
+      glow(x, y, r * 1.65, '#fe24ba98')
+      let tris = faces.map((f) => f.map((i) => v[i])),
+        depth = (f) => f[0][2] + f[1][2] + f[2][2]
+      tris.sort((a, b) => depth(a) - depth(b))
+      for (let f of tris) {
+        let [u, b, w] = [0, 1, 2].map((i) => f.reduce((s, p) => s + p[i], 0) / 2.38)
+        let poly = f.map(([a, b, c]) => [x + a * r * (1 + c * 0.17), y + b * r * (1 + c * 0.17)])
+        let light = clamp(0.24 + 0.43 * w - 0.44 * b + 0.32 * u)
+        let color = 'hsl(' + (244 + b * 84 + sin(t) * 25) + ' 94% ' + (9 + light ** 3 * 87) + '%)'
+        path(poly, color, 1, true)
+        path([...poly, poly[0]], '#ade5ff', 1.8)
+      }
+    }
+    function warp(t, n = 800) {
+      for (let i = 0; i < n; i++) {
+        let [x, y, d, a] = stars[i],
+          z = 1 - ((d + t * 0.387) % 1),
+          r = 40 / z
+        let dx = cos(a) * r * 1.62,
+          dy = sin(a) * r
+        if (abs(dx) < 770 && abs(dy) < 440)
+          path(
+            [
+              [640 + dx, 360 + dy],
+              [640 + dx * (1 + 0.024 / z), 360 + dy * (1 + 0.024 / z)],
+            ],
+            i % 3 ? '#a2edff' : '#ff70e9',
+            0.35 + 0.19 / z,
+          )
+      }
+    }
+    const plasma = document.createElement('canvas')
+    plasma.width = 256
+    plasma.height = 144
+    const pg = plasma.getContext('2d'),
+      img = pg.createImageData(256, 144)
+    function waves(t) {
+      let k = 0
+      for (let y = 0; y < 144; y++)
+        for (let x = 0; x < 256; x++) {
+          let a =
+            sin(0.047 * x + t * 2) +
+            sin(0.057 * y + t * 1.3) +
+            sin((x + y) * 0.04 - t * 1.6) +
+            sin(0.087 * Math.hypot(x - 128 - 75 * sin(t), y - 72 - 38 * cos(t * 0.6)) - t * 2)
+          img.data[k++] = 48 + 44 * cos(a * 1.6 + t)
+          img.data[k++] = 9 + 9 * sin(a * 2)
+          img.data[k++] = 72 + 55 * sin(a * 1.6 + t)
+          img.data[k++] = 255
+        }
+      pg.putImageData(img, 0, 0)
+      g.drawImage(plasma, 0, 0, W, H)
+    }
+    function knot(t, k) {
+      waves(t * 0.7)
+      space(t)
+      g.save()
+      g.globalCompositeOperation = 'lighter'
+      const twist = sin(t * 0.72),
+        zoom = 0.92 + k * 0.08 + 0.18 * cos(t * 0.91)
+      for (let i = 0; i < 192; i++) {
+        let u = (i * tau) / 192,
+          angle = u * 2,
+          phase = 3 * u + t * 0.85
+        let r = 205 + 96 * cos(phase),
+          z = 107 * sin(phase)
+        for (let j = 0; j < 28; j++) {
+          let v = (j * tau) / 28 + u * 5 + t * 1.7,
+            tube = 56 + 18 * twist + 14 * sin(6 * u + t * 4)
+          let [X, Y, Z] = rotate(
+            (r + tube * cos(v)) * cos(angle),
+            (r + tube * cos(v)) * sin(angle),
+            z + tube * sin(v),
+            0.83 * cos(t * 0.6),
+            0.95 * sin(0.87 * t),
+            t * 0.42,
+          )
+          let f = (zoom * 960) / (960 - Z),
+            size = f * (2.9 + 1.6 * cos(v))
+          g.globalAlpha = clamp(0.66 + Z / 600)
+          paint(
+            j % 7 === 0 ? '#ffffff' : cos(phase + t + v * 0.5) > 0.15 ? '#4bffff' : '#ff62b8',
+            640 + X * f * 1.25,
+            360 + Y * f,
+            size,
+            size,
+          )
+        }
+      }
+      g.restore()
+    }
+    function bars(t, y) {
+      for (let i = 0; i < 7; i++) {
+        let h = y + 42 * sin(3 * t - i * 0.36)
+        paint(
+          gradient(
+            g.createLinearGradient(0, h, 0, h + 17),
+            '#140529',
+            'hsl(' + (185 + i * 23) + ' 96% 58%)',
+            'white',
+            '#370346',
+          ),
+          0,
+          h,
+          W,
+          17,
+        )
+      }
+    }
+    function ball(t, k) {
+      sky('#090326', '#4a1580', '#fd4a99', '#12052b', '#000219')
+      space(t)
+      bars(t, 118)
+      bars(t + 0.46, 241)
+      let horizon = 340
+      paint('#14072f', 0, horizon, W, 380)
+      for (let j = 0; j < 22; j++) {
+        let a = (j + ((t * 2) % 1)) / 21,
+          b = a + 1 / 21
+        let y = horizon + 390 * a ** 3,
+          v = horizon + 390 * b ** 3
+        let w = 18 + 187 * a ** 3,
+          q = 18 + 187 * b ** 3
+        for (let i = -37; i < 37; i++) {
+          let p = i + sin(t * 0.8) * 3
+          path(
+            [
+              [640 + p * w, y],
+              [640 + (p + 1) * w, y],
+              [640 + (p + 1) * q, v],
+              [640 + p * q, v],
+            ],
+            (i + j + floor(t * 2)) % 2 ? '#5929ac' : '#180e44',
+            1,
+            true,
+          )
+        }
+      }
+      let x = 640 + 418 * sin(t * 1.14),
+        bounce = abs(sin((t * pi) / 1.2)),
+        y = 475 - 254 * bounce,
+        r = 149
+      g.save()
+      g.translate(x, 616)
+      g.scale(1.3, 0.24)
+      glow(0, 0, 187, '#020018')
+      g.restore()
+      g.save()
+      g.translate(x, y)
+      let squash = exp(-bounce * 9)
+      g.translate(0, 19 * squash)
+      g.scale(1 + 0.1 * squash, 1 - 0.13 * squash)
+      g.rotate(-0.34)
+      g.beginPath()
+      g.arc(0, 0, r, 0, tau)
+      g.clip()
+      paint('#ffe7f1', -r, -r, r * 2, r * 2)
+      for (let i = 0; i < 10; i++)
+        for (let j = -2; j < 10; j++)
+          if ((i + j) % 2 === 0) {
+            let a = (i * pi) / 10 - pi / 2,
+              b = ((i + 1) * pi) / 10 - pi / 2,
+              u = ((j + ((t * 4) % 2)) * pi) / 8 - pi / 2,
+              v = u + pi / 8
+            if (u > pi / 2 || v < -pi / 2) continue
+            let point = (a, b) => [r * cos(a) * sin(max(-pi / 2, min(pi / 2, b))), r * sin(a)]
+            path(
+              [
+                ...seq(9, (n) => point(a + ((b - a) * n) / 8, u)),
+                ...seq(9, (n) => point(b - ((b - a) * n) / 8, v)),
+              ],
+              '#f30944',
+              1,
+              true,
+            )
+          }
+      paint(
+        gradient(
+          g.createRadialGradient(-42, -67, 0, 0, 0, r),
+          '#ffffffbf',
+          '#ff807000',
+          '#21024650',
+          '#110439ed',
+        ),
+        -r,
+        -r,
+        r * 2,
+        r * 2,
+      )
+      glow(-44, -83, 37, 'white')
+      g.restore()
+    }
+    function finale(t, k) {
+      sky('#05011c', '#210a41', '#06021a')
+      warp(t)
+      for (let i = 0; i < 16; i++) {
+        let u = t - i * 0.047,
+          r = 176 + 39 * cos(u * 3) + 23 * k
+        let points = seq(8, (j) =>
+          rotate(j & 1 ? r : -r, j & 2 ? r : -r, j & 4 ? r : -r, u * 0.92, u * 1.34, u * 0.43),
+        ).map(([x, y, z]) => [640 + (x * 730) / (850 - z), 360 + (y * 730) / (850 - z)])
+        g.globalAlpha = (16 - i) / 16
+        for (let j = 0; j < 8; j++)
+          for (let d of [1, 2, 4])
+            if (!(j & d))
+              path(
+                [points[j], points[j | d]],
+                i ? 'hsl(' + (178 + i * 10) + ' 100% 62%)' : 'white',
+                i ? 1.4 : 3,
+              )
+      }
+      g.globalAlpha = 1
+    }
+    function draw(t, home = false) {
+      let part = home ? 0 : min(4, floor(t / 19.2)),
+        s = t - part * 19.2,
+        k = exp(-6 * (t % 0.6)),
+        b = s / 0.6
+      g.save()
+      if (part === 0) {
+        coast(t, k)
+        if (home || s < 9.6) {
+          g.globalAlpha = home ? 1 : clamp((9.6 - s) * 2)
+          title(t, 212 + 6 * sin(1.7 * t), home ? 0.96 : 0.92 + 0.055 * cos(t * 0.65) + 0.016 * k)
+        }
+        if (!home) {
+          g.globalAlpha = 1
+          if (s > 8.5) {
+            let u = s - 8.5
+            g.globalAlpha = clamp(u * 2)
+            for (let i = 0; i < 7; i++)
+              crystal(
+                t + i * 0.4,
+                640 + 450 * sin(u * 1.55 - i * 0.3),
+                257 + 91 * cos(u * 2.7 - i * 0.55),
+                73 - i * 6,
+              )
+            g.globalAlpha = 1
+            scroll(u * 1.36, 'HELLO ROBIN!   ***   WELCOME TO THE NEON RIFT   ***   ', 625)
+          }
+        }
+      } else if (part === 1) tunnel(s, k)
+      else if (part === 2) {
+        knot(s, k)
+        bars(t, 49)
+        bars(t, 651)
+      } else if (part === 3) {
+        ball(s, k)
+        scroll(
+          s * 1.21,
+          'GREETZ TO THE OLD SCHOOL CREWS   +++   AMIGA   *   C64   *   ATARI ST   +++   KEEP THE SCENE ALIVE!',
+          665,
+        )
+      } else if (s < 9.6) finale(s, k)
+      else {
+        coast(t, k)
+        title(t, 202, 0.92)
+        type('CODE   ×   MUSIC   ×   PIXELS', 640, 573, 20, '#a8fbff', 5)
+        type('F O R   R O B I N    /    2 0 2 6', 640, 617, 18, '#ffb9ec', 1)
+      }
+      g.restore()
+      if (!home) {
+        let cut = part === 4 || part === 0 ? s % 9.6 : s
+        g.globalAlpha = 0.38 * exp(-5 * cut)
+        paint('#dcfaff')
+        g.globalAlpha = 1
+        if (t > 93) {
+          g.globalAlpha = clamp((t - 93) / 3)
+          paint('#03010d')
+          g.globalAlpha = 1
+        }
+      }
+      paint(
+        gradient(g.createRadialGradient(640, 360, 240, 640, 360, 760), '#00000000', '#0100160a', '#01001688'),
+      )
+      for (let y = 1; y < H; y += 3) paint('#05031a35', 0, y, W, 1)
+    }
+    const music = $('audio'),
+      main = $('main'),
+      nav = $('nav'),
+      start = $('#start'),
+      seek = $('input')
+    music.volume = 0.72
+    let timer,
+      home = true
+    function reveal() {
+      main.classList.remove('idle')
+      clearTimeout(timer)
+      if (!music.paused) timer = setTimeout(() => main.classList.add('idle'), 1800)
+    }
+    async function toggle() {
+      if (!music.paused) {
+        music.pause()
+        return
+      }
+      try {
+        await music.play()
+        home = false
+        nav.hidden = false
+        start.hidden = $('#tip').hidden = true
+        reveal()
+      } catch (e) {
+        console.error(e)
+      }
+    }
+    function mute() {
+      music.muted = !music.muted
+      $('#mute').textContent = music.muted ? '×' : '♫'
+      reveal()
+    }
+    function full() {
+      if (document.fullscreenElement) document.exitFullscreen()
+      else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen()
+    }
+    music.onplay = () => ($('#pause').textContent = 'Ⅱ')
+    music.onpause = () => {
+      $('#pause').textContent = '▶'
+      reveal()
+    }
+    music.onended = () => {
+      home = true
+      start.hidden = $('#tip').hidden = false
+      nav.hidden = true
+      start.innerHTML = '<b>▶</b>NOCH MAL'
+    }
+    seek.oninput = () => {
+      music.currentTime = +seek.value
+      reveal()
+    }
+    start.onclick = $('#pause').onclick = screenCanvas.onclick = toggle
+    $('#mute').onclick = mute
+    $('#full').onclick = full
+    main.onpointermove = reveal
+    document.onkeydown = (e) => {
+      if (e.repeat) return
+      if (e.code === 'Space') {
+        e.preventDefault()
+        toggle()
+      }
+      if (e.code === 'KeyF') full()
+      if (e.code === 'KeyM') mute()
+    }
+    let last = -1
+    function loop(now) {
+      let t = music.currentTime
+      if (home) {
+        if (now - last > 32) {
+          draw(now / 1000, true)
+          last = now
+        }
+      } else if (last !== t) {
+        draw(t)
+        last = t
+        seek.value = t
+        $('#time').textContent = floor(t / 60) + ':' + String(floor(t % 60)).padStart(2, '0')
+      }
+      requestAnimationFrame(loop)
+    }
+    requestAnimationFrame(loop)
+  </script>
+</html>

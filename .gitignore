@@ -1,0 +1,4 @@
+.DS_Store
+node_modules/
+# Video export (141 MB, over the GitHub limit); recreate it with src/export.cjs
+*.mp4
